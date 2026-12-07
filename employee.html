@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- EMPLOYEE BUILD | VERSION: 2.30.1 (issuer name works without SQL column) - 2026-09-26 | CACHE BUSTER: v2-fixed-customers-bug -->
+<!-- EMPLOYEE BUILD | VERSION: 2.32.0 (employee discount permissions: 30% default, full, per-employee; markup visible to manager) - 2026-09-26 | CACHE BUSTER: v2-fixed-customers-bug -->
 <html lang="ar" dir="rtl" id="htmlRoot">
 <head>
 <meta charset="UTF-8">
@@ -1641,6 +1641,14 @@ tr.orphan-row td { background: #FBEDEB !important; }
 .price-quick { display: inline-flex; gap: 4px; }
 .price-quick button { border: 1px solid var(--tread-green, #1E7B3A); color: var(--tread-green, #1E7B3A); background: #EEF8F1; border-radius: 6px; font-size: 12px; font-weight: 700; padding: 1px 7px; cursor: pointer; line-height: 20px; }
 .price-quick button:hover { background: var(--tread-green, #1E7B3A); color: #fff; }
+
+.perm-full { display: inline-flex !important; align-items: center; gap: 6px; margin: 4px 0 8px !important; font-size: 14px !important; font-weight: 600; }
+.perm-max { display: flex; align-items: center; gap: 8px; }
+.perm-modes { display: grid; gap: 8px; margin-top: 8px; }
+.perm-modes label { display: flex; align-items: center; gap: 6px; font-weight: 500; margin: 0; }
+.perm-modes input[type="radio"] { width: auto; }
+.markup-up { color: var(--tread-green, #1E7B3A); font-weight: 700; }
+.markup-down { color: var(--brake-red, #C4483A); font-weight: 700; }
 </style>
 </head>
 <body>
@@ -1687,10 +1695,13 @@ SHOP.employeePhone = '';   // رقم الموظف (يظهر أسفل الفات�
 SHOP.managerPhone = '';    // رقم المسؤول (يظهر أسفل الفاتورة)
 SHOP.invoiceStart = '1';   // رقم أول فاتورة في الترقيم المتسلسل
 SHOP.managerName = '';      // اسم المدير (يظهر كمحرر للفواتير التي يصدرها)
-SHOP.empMaxDiscount = '10'; // أقصى خصم يسمح به للموظف (% من المجموع) — 0 = بدون خصم
+SHOP.empMaxDiscount = '30';
+SHOP.empFullDiscount = '';      // '1' = صلاحية خصم كاملة لكل الموظفين
+SHOP.empDiscountPerms = '';     // JSON: صلاحيات خاصة لكل موظف { id: { full: true } | { max: 50 } }
+SHOP.approvalPin = '';      // رمز موافقة المدير (مشفّر) — يسمح للموظف بخصم أكبر من الحد بعد إدخاله // أقصى خصم يسمح به للموظف (% من المجموع) — 0 = بدون خصم
 // هذه المفاتيح يمكن تفريغها عمداً (لإخفائها من الفاتورة)
-const SHOP_CLEARABLE_KEYS = ['address', 'warrantyPolicy', 'signature', 'stamp', 'employeePhone', 'managerPhone'];
-const SHOP_EDITABLE_KEYS = ['phone', 'instagram', 'nameEn', 'logo', 'hrShifts', 'hrShiftsFri', 'address', 'warrantyPolicy', 'signature', 'stamp', 'employeePhone', 'managerPhone', 'invoiceStart', 'empMaxDiscount', 'managerName'];
+const SHOP_CLEARABLE_KEYS = ['address', 'warrantyPolicy', 'signature', 'stamp', 'employeePhone', 'managerPhone', 'approvalPin', 'empFullDiscount', 'empDiscountPerms'];
+const SHOP_EDITABLE_KEYS = ['phone', 'instagram', 'nameEn', 'logo', 'hrShifts', 'hrShiftsFri', 'address', 'warrantyPolicy', 'signature', 'stamp', 'employeePhone', 'managerPhone', 'invoiceStart', 'empMaxDiscount', 'managerName', 'approvalPin', 'empFullDiscount', 'empDiscountPerms'];
 
 // ===== ترقيم الفواتير المتسلسل: INV-0001, INV-0002 ... =====
 // الأرقام القديمة العشوائية (INV-1790670643117) لا تدخل في الحساب
@@ -2093,6 +2104,45 @@ function t(key) {
 // =====================================================================
 const UI_DICT = {
   "→ رجوع": "← Back",
+  "🏷️ صلاحية الخصم للموظفين": "🏷️ Employee discount permission",
+  "✅ صلاحية كاملة (خصم بدون حد)": "✅ Full permission (unlimited discount)",
+  "الحد الأقصى للخصم:": "Maximum discount:",
+  "🏷️ صلاحية الخصم لهذا الموظف": "🏷️ Discount permission for this employee",
+  "حسب الإعداد العام": "Use the general setting",
+  "✅ صلاحية كاملة (بدون حد)": "✅ Full permission (no limit)",
+  "حد خاص:": "Custom limit:",
+  "اكتب نسبة الحد الخاص من 0 إلى 100": "Enter a custom limit from 0 to 100",
+  "✅ كاملة": "✅ Full",
+  "(عام)": "(general)",
+  "كاملة": "Full",
+  "▲ زيادة": "▲ Increase",
+  "▼ تخفيض سعر": "▼ Price reduction",
+  "زيادة على أسعار القائمة — لا تظهر للعميل": "Increase over list prices — not shown to the customer",
+  "▲ زيادة على أسعار القائمة:": "▲ Increase over list prices:",
+  "▼ تخفيض عن أسعار القائمة:": "▼ Reduction below list prices:",
+  "خصم": "Discount",
+  "🔐 موافقة المدير": "🔐 Manager approval",
+  "رمز موافقة المدير": "Manager approval code",
+  "الموافقة تخص هذه الفاتورة فقط، وتسمح بخصم بدون حد وبتخفيض سعر الصنف.": "The approval applies to this invoice only, allowing an unlimited discount and lowering item prices.",
+  "اكتب الرمز": "Enter the code",
+  "رمز الموافقة غير صحيح": "Incorrect approval code",
+  "✅ تمت موافقة المدير — الخصم بدون حد لهذه الفاتورة": "✅ Manager approved — no discount limit for this invoice",
+  "✅ بموافقة المدير — بدون حد": "✅ Manager approved — no limit",
+  "🔐 خصم أكبر بموافقة المدير": "🔐 Larger discount with manager approval",
+  "يحتاج موافقة المدير": "Needs manager approval",
+  "🔐 خصم بموافقة المدير": "🔐 Discount approved by manager",
+  "🔐 رمز موافقة المدير": "🔐 Manager approval code",
+  "محدد": "Set",
+  "(غير محدد)": "(not set)",
+  "اكتب رمزاً جديداً لتغييره": "Enter a new code to change it",
+  "4 إلى 8 أرقام": "4 to 8 digits",
+  "💾 حفظ الرمز": "💾 Save code",
+  "إلغاء الرمز": "Remove code",
+  "الرمز من 4 إلى 8 أرقام": "The code must be 4 to 8 digits",
+  "تم حفظ رمز الموافقة": "Approval code saved",
+  "تم إلغاء الرمز": "Code removed",
+  "لم يحدد المدير رمز موافقة بعد": "The manager hasn't set an approval code yet",
+  "إذا احتاج الموظف خصماً أكبر من الحد، أو تخفيض سعر صنف، تكتب أنت هذا الرمز في جهازه لتوافق على هذه الفاتورة فقط. لا تعطِ الرمز للموظفين.": "If an employee needs a discount above the limit, or a lower item price, you enter this code on their device to approve that invoice only. Don't give the code to employees.",
   "حرّر الفاتورة": "Issued by",
   "حرّر العرض": "Prepared by",
   "👔 اسم المدير": "👔 Manager name",
@@ -3636,13 +3686,53 @@ class TireShopApp {
 
   // المدير: خصم بلا حد. الموظف: حسب الحد الذي يحدده المدير في الإعدادات
   canDiscount() {
-    return this.isManager() || this.discountCap() > 0;
+    return this.isManager() || this.discountCap() > 0 || !!SHOP.approvalPin;
+  }
+
+  // ===== موافقة المدير على خصم أكبر من حد الموظف =====
+  requestManagerApproval() {
+    const w = this.saleWizard;
+    if (!SHOP.approvalPin) { showToast('لم يحدد المدير رمز موافقة بعد', 'warning'); return; }
+    this.hrModal('🔐 موافقة المدير', `
+      <p style="margin-bottom: 12px;">الخصم الأكبر من <b>${+(parseFloat(SHOP.empMaxDiscount) || 0)}%</b> يحتاج موافقة المدير. يكتب المدير رمز الموافقة هنا:</p>
+      <div class="form-group">
+        <input type="password" id="mgrPinInput" inputmode="numeric" autocomplete="off" placeholder="رمز موافقة المدير" dir="ltr" style="text-align: center; font-size: 22px; letter-spacing: 6px;">
+      </div>
+      <p class="text-xs">الموافقة تخص هذه الفاتورة فقط، وتسمح بخصم بدون حد وبتخفيض سعر الصنف.</p>
+    `, async () => {
+      const pin = String(document.getElementById('mgrPinInput').value || '').trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+      if (!pin) { showToast('اكتب الرمز', 'error'); return false; }
+      if (await hashPassword('pin:' + pin) !== SHOP.approvalPin) { showToast('رمز الموافقة غير صحيح', 'error'); return false; }
+      w.mgrApproved = true;
+      showToast('✅ تمت موافقة المدير — الخصم بدون حد لهذه الفاتورة', 'success');
+      this.switchView(this.wizView());
+      return true;
+    });
+    setTimeout(() => {
+      const el = document.getElementById('mgrPinInput');
+      el?.focus();
+      el?.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('hrModalSave')?.click(); });
+    }, 50);
+  }
+
+  // صلاحيات الخصم الخاصة لكل موظف (من الموارد البشرية)
+  empDiscountPerms() {
+    try { return JSON.parse(SHOP.empDiscountPerms || '{}') || {}; } catch (e) { return {}; }
+  }
+
+  // حد خصم موظف معيّن: صلاحيته الخاصة، وإلا الإعداد العام
+  empDiscountRule(empId) {
+    const p = empId ? this.empDiscountPerms()[empId] : null;
+    if (p && p.full) return { full: true, max: 100, own: true };
+    if (p && p.max != null && !isNaN(parseFloat(p.max))) return { full: false, max: Math.max(0, Math.min(100, parseFloat(p.max))), own: true };
+    if (SHOP.empFullDiscount === '1') return { full: true, max: 100, own: false };
+    const v = parseFloat(SHOP.empMaxDiscount);
+    return { full: false, max: isNaN(v) ? 30 : Math.max(0, Math.min(100, v)), own: false };
   }
 
   discountCap() {
-    if (this.isManager()) return 100;
-    const v = parseFloat(SHOP.empMaxDiscount);
-    return isNaN(v) ? 10 : Math.max(0, Math.min(100, v));
+    if (this.isManager() || this.saleWizard?.mgrApproved) return 100;
+    return this.empDiscountRule(this.currentUser?.hrEmployeeId).max;
   }
 
   homeView() {
@@ -4103,7 +4193,7 @@ class TireShopApp {
           <div class="card-head"><h3>👥 الموظفون (${all.length})</h3></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>الاسم</th><th>المسمى</th><th>الهاتف</th><th>دخول صفحة الموظف</th><th>رصيد الإجازة</th><th>المستخدَم</th><th>المتبقي</th><th>الحالة</th><th></th></tr></thead>
+              <thead><tr><th>الاسم</th><th>المسمى</th><th>الهاتف</th><th>دخول صفحة الموظف</th><th>الخصم</th><th>رصيد الإجازة</th><th>المستخدَم</th><th>المتبقي</th><th>الحالة</th><th></th></tr></thead>
               <tbody>
                 ${all.map(e => {
                   const b = this.leaveBalance(e);
@@ -4114,6 +4204,7 @@ class TireShopApp {
                     <td>${esc(e.job_title || '—')}</td>
                     <td class="num" dir="ltr">${esc(e.phone || '—')}</td>
                     <td>${e.login_username ? `<span class="badge ${active ? 'badge-info' : 'badge-danger'}" dir="ltr" title="${active ? '' : 'موقوف — لا يستطيع الدخول'}">${active ? '👤' : '⛔'} ${esc(e.login_username)}</span>` : '<span class="text-xs" style="color: var(--text-muted);">— لا يوجد</span>'}</td>
+                    <td>${(() => { const r = this.empDiscountRule(e.id); return `<span class="${r.own ? 'badge badge-warning' : 'text-xs'}">${r.full ? '✅ كاملة' : r.max + '%'}${r.own ? '' : ' (عام)'}</span>`; })()}</td>
                     <td class="num">${b.entitled}</td>
                     <td class="num">${+b.used.toFixed(1)}${b.pending ? ` <span class="text-xs">(+${b.pending} معلّق)</span>` : ''}</td>
                     <td class="num" style="font-weight: 800; color: ${b.remaining < 0 ? 'var(--brake-red)' : 'var(--tread-green)'};">${+b.remaining.toFixed(1)}</td>
@@ -4125,7 +4216,7 @@ class TireShopApp {
                       <button class="btn btn-xs btn-danger" data-hr-del-emp="${e.id}" title="حذف الموظف نهائياً">🗑️</button>
                     </div></td>
                   </tr>`;
-                }).join('') || '<tr><td colspan="9" class="text-center">لا يوجد موظفون بعد</td></tr>'}
+                }).join('') || '<tr><td colspan="10" class="text-center">لا يوجد موظفون بعد</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -4133,6 +4224,39 @@ class TireShopApp {
         </div>
       </div>
     `;
+  }
+
+  // صلاحية الخصم لموظف معيّن
+  hrDiscountFields(emp) {
+    const p = this.empDiscountPerms()[emp.id] || {};
+    const mode = p.full ? 'full' : (p.max != null ? 'max' : 'default');
+    const g = this.empDiscountRule(null);
+    return `
+      <div class="hr-login-box">
+        <b>🏷️ صلاحية الخصم لهذا الموظف</b>
+        <div class="perm-modes">
+          <label><input type="radio" name="hrDiscMode" value="default" ${mode === 'default' ? 'checked' : ''}> حسب الإعداد العام <span class="text-xs">(${g.full ? 'كاملة' : g.max + '%'})</span></label>
+          <label><input type="radio" name="hrDiscMode" value="full" ${mode === 'full' ? 'checked' : ''}> ✅ صلاحية كاملة (بدون حد)</label>
+          <label><input type="radio" name="hrDiscMode" value="max" ${mode === 'max' ? 'checked' : ''}> حد خاص:
+            <input type="number" id="hrDiscMax" min="0" max="100" step="1" value="${p.max != null ? p.max : ''}" placeholder="مثال: 50" style="width: 80px; text-align: center;" dir="ltr"> %</label>
+        </div>
+      </div>`;
+  }
+
+  async saveEmpDiscountPerm(empId) {
+    const mode = document.querySelector('input[name="hrDiscMode"]:checked')?.value || 'default';
+    const perms = this.empDiscountPerms();
+    if (mode === 'full') perms[empId] = { full: true };
+    else if (mode === 'max') {
+      const v = parseFloat(document.getElementById('hrDiscMax')?.value);
+      if (isNaN(v) || v < 0 || v > 100) { showToast('اكتب نسبة الحد الخاص من 0 إلى 100', 'error'); return false; }
+      perms[empId] = { max: v };
+    } else delete perms[empId];
+    const str = Object.keys(perms).length ? JSON.stringify(perms) : '';
+    if (str === (SHOP.empDiscountPerms || '')) return true;
+    await this.saveSettings({ empDiscountPerms: str });
+    SHOP.empDiscountPerms = str;
+    return true;
   }
 
   // حقول اسم المستخدم وكلمة المرور لصفحة الموظف
@@ -4383,11 +4507,13 @@ class TireShopApp {
         <div class="form-group"><label>رقم الهاتف</label><input type="tel" id="hrEdPhone" value="${esc(e.phone || '')}"></div>
         <div class="form-group"><label>رصيد الإجازة السنوية (يوم)</label><input type="number" id="hrEdLeave" min="0" value="${parseFloat(e.annual_leave_days ?? 30) || 0}"></div>
         ${this.hrLoginFields('hrEd', e)}
+        ${this.hrDiscountFields(e)}
       `, async () => {
         const name = document.getElementById('hrEdName').value.trim();
         if (!name) { showToast('أدخل اسم الموظف', 'error'); return false; }
         const login = await this.readHrLogin('hrEd', e);
         if (login === null) return false;
+        if (!(await this.saveEmpDiscountPerm(e.id))) return false;
         const ok = await this.hrWrite('hr_employees', 'update', {
           name,
           job_title: document.getElementById('hrEdTitle').value.trim() || null,
@@ -5112,7 +5238,7 @@ class TireShopApp {
     else if (/^\d*\.?\d+$/.test(raw)) v = parseFloat(raw);
     else { showToast('اكتب السعر (مثال 35) أو الزيادة (مثال +5)', 'warning'); this.switchView(this.wizView()); return; }
     v = Math.round(v * 1000) / 1000;
-    const min = this.isManager() ? 0 : (line.basePrice ?? 0);
+    const min = this.isManager() || this.saleWizard.mgrApproved ? 0 : (line.basePrice ?? 0);
     if (v < min) {
       showToast(`لا يمكن أن يكون السعر أقل من سعر البيع (${fmtMoney(min)})`, 'warning');
     } else {
@@ -5708,6 +5834,7 @@ class TireShopApp {
       type: l.type, refId: l.refId, description: l.description,
       quantity: l.quantity, unitPrice: l.unitPrice,
       unitCost: l.unitCost != null ? l.unitCost : this.currentCost(l.type, l.refId, l.description),
+      basePrice: l.basePrice ?? null,   // سعر القائمة وقت البيع (لمعرفة الزيادة/التخفيض — يظهر للمدير فقط)
     }));
 
     // تقسيم الدفع: المجموع يجب أن يساوي الإجمالي
@@ -5789,6 +5916,7 @@ class TireShopApp {
     const issuer = editingId ? this.saleIssuer(original) : this.issuerName();
     if (!editingId) row.created_by = issuer || null;
     if (issuer && Array.isArray(row.items) && row.items.length) row.items = row.items.map((it, i) => i === 0 ? { ...it, issuer } : it);
+    if (w.mgrApproved && !this.isManager() && Array.isArray(row.items) && row.items.length) row.items = row.items.map((it, i) => i === 0 ? { ...it, mgrApproved: true } : it);
 
     try {
       // فرق كميات الإطارات: الجديد − الأصلي (عند الفاتورة الجديدة الأصلي = 0)
@@ -6422,7 +6550,7 @@ class TireShopApp {
                   <td class="num">
                     <button class="profit-chip ${pr.profit >= 0 ? 'pos' : 'neg'}" data-profit-sale="${s.id}" title="تفاصيل الربح">${fmtMoney(pr.profit)}${pr.missingCost ? '*' : ''} <small>${pr.margin.toFixed(0)}%</small></button>
                   </td>
-                  <td>${fmtDate(s.createdAt)}${this.saleIssuer(s) ? `<div class="text-xs" style="color: var(--text-muted);">✍️ ${esc(this.saleIssuer(s))}</div>` : ''}</td>
+                  <td>${fmtDate(s.createdAt)}${this.saleIssuer(s) ? `<div class="text-xs" style="color: var(--text-muted);">✍️ ${esc(this.saleIssuer(s))}</div>` : ''}${(() => { let it = s.items; if (typeof it === 'string') { try { it = JSON.parse(it); } catch (e) { it = null; } } return Array.isArray(it) && it[0]?.mgrApproved ? '<div class="text-xs" style="color: var(--amber-600, #B26A00);">🔐 خصم بموافقة المدير</div>' : ''; })()}${(() => { const mk = this.saleMarkup(s); return (mk.up ? `<div class="text-xs markup-up" title="زيادة على أسعار القائمة — لا تظهر للعميل">▲ زيادة ${fmtMoney(mk.up)}</div>` : '') + (mk.down ? `<div class="text-xs markup-down">▼ تخفيض سعر ${fmtMoney(mk.down)}</div>` : '') + ((parseFloat(s.discountAmount) || 0) > 0 ? `<div class="text-xs" style="color: var(--text-muted);">خصم ${fmtMoney(parseFloat(s.discountAmount))}</div>` : ''); })()}</td>
                   <td>
                     <button class="btn btn-xs btn-amber" data-edit-sale="${s.id}">✏️ تعديل</button>
                     <button class="btn btn-xs btn-blue" data-print-invoice="${s.id}">🖨️ طباعة</button>
@@ -6491,9 +6619,23 @@ class TireShopApp {
           <p class="text-xs">يظهر أسفل الفواتير التي تصدرها أنت: "حرّر الفاتورة: محمد". الموظفون يظهر اسمهم من حساباتهم في الموارد البشرية.</p>
         </div>
         <div class="form-group">
-          <label>🏷️ أقصى خصم يسمح به للموظف (%)</label>
-          <input type="number" id="settingEmpMaxDisc" min="0" max="100" step="1" value="${esc(String(isNaN(parseFloat(SHOP.empMaxDiscount)) ? 10 : parseFloat(SHOP.empMaxDiscount)))}" dir="ltr" style="text-align: right; max-width: 200px;">
-          <p class="text-xs">الموظف يقدر يعطي خصماً (مبلغ أو نسبة) حتى هذا الحد من مجموع الفاتورة. اكتب 0 لمنع الموظف من الخصم. المدير بدون حد.</p>
+          <label>🏷️ صلاحية الخصم للموظفين</label>
+          <label class="text-xs perm-full"><input type="checkbox" id="settingEmpFullDisc" ${SHOP.empFullDiscount === '1' ? 'checked' : ''}> ✅ صلاحية كاملة (خصم بدون حد)</label>
+          <div class="perm-max" id="empMaxWrap" style="${SHOP.empFullDiscount === '1' ? 'opacity: .45;' : ''}">
+            <span class="text-xs">الحد الأقصى للخصم:</span>
+            <input type="number" id="settingEmpMaxDisc" min="0" max="100" step="1" value="${esc(String(isNaN(parseFloat(SHOP.empMaxDiscount)) ? 30 : parseFloat(SHOP.empMaxDiscount)))}" dir="ltr" style="text-align: center; width: 90px;" ${SHOP.empFullDiscount === '1' ? 'disabled' : ''}>
+            <span>%</span>
+          </div>
+          <p class="text-xs">الإعداد العام لكل الموظفين (الافتراضي 30%). تقدر تعطي موظفاً معيّناً صلاحية مختلفة من <b>الموارد البشرية ← الموظفون ← ✏️</b>. المدير بدون حد.</p>
+        </div>
+        <div class="form-group">
+          <label>🔐 رمز موافقة المدير ${SHOP.approvalPin ? '<span class="badge badge-success">محدد</span>' : '<span class="text-xs">(غير محدد)</span>'}</label>
+          <div class="disc-row" style="max-width: 420px;">
+            <input type="password" id="settingApprovalPin" inputmode="numeric" autocomplete="new-password" placeholder="${SHOP.approvalPin ? 'اكتب رمزاً جديداً لتغييره' : '4 إلى 8 أرقام'}" dir="ltr" style="text-align: center;">
+            <button type="button" class="btn btn-amber btn-sm" id="saveApprovalPin">💾 حفظ الرمز</button>
+            ${SHOP.approvalPin ? '<button type="button" class="btn btn-ghost btn-sm" id="clearApprovalPin">إلغاء الرمز</button>' : ''}
+          </div>
+          <p class="text-xs">إذا احتاج الموظف خصماً أكبر من الحد، أو تخفيض سعر صنف، تكتب أنت هذا الرمز في جهازه لتوافق على هذه الفاتورة فقط. لا تعطِ الرمز للموظفين.</p>
         </div>
         <div class="form-group">
           <label>🔢 رقم أول فاتورة</label>
@@ -6664,6 +6806,28 @@ class TireShopApp {
   }
 
   bindShopSettingsEvents() {
+    document.getElementById('settingEmpFullDisc')?.addEventListener('change', (e) => {
+      const inp = document.getElementById('settingEmpMaxDisc');
+      if (inp) inp.disabled = e.target.checked;
+      const w = document.getElementById('empMaxWrap');
+      if (w) w.style.opacity = e.target.checked ? '.45' : '';
+    });
+    document.getElementById('saveApprovalPin')?.addEventListener('click', async () => {
+      const pin = String(document.getElementById('settingApprovalPin').value || '').trim().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+      if (!/^\d{4,8}$/.test(pin)) { showToast('الرمز من 4 إلى 8 أرقام', 'error'); return; }
+      const h = await hashPassword('pin:' + pin);
+      const where = await this.saveSettings({ approvalPin: h });
+      SHOP.approvalPin = h;
+      showToast(where === 'db' ? 'تم حفظ رمز الموافقة' : 'تم حفظ الرمز على هذا الجهاز فقط — جهاز الموظف لن يراه', where === 'db' ? 'success' : 'warning');
+      this.switchView('shopSettings');
+    });
+    document.getElementById('clearApprovalPin')?.addEventListener('click', async () => {
+      if (!confirm('إلغاء رمز موافقة المدير؟ لن يستطيع الموظف تجاوز حد الخصم.')) return;
+      await this.saveSettings({ approvalPin: '' });
+      SHOP.approvalPin = '';
+      showToast('تم إلغاء الرمز', 'success');
+      this.switchView('shopSettings');
+    });
     document.querySelectorAll('[data-copy-sql="v218"]').forEach(b => b.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(V218_SQL); showToast('تم نسخ الأمر', 'success'); }
       catch (e) { prompt('انسخ الأمر:', V218_SQL); }
@@ -6759,14 +6923,16 @@ class TireShopApp {
       const managerPhone = document.getElementById('settingMgrPhone').value.trim();
       const invoiceStart = String(Math.max(1, parseInt(document.getElementById('settingInvoiceStart').value, 10) || 1));
       const managerName = (document.getElementById('settingMgrName')?.value || '').trim();
-      const empMaxDiscount = String(Math.max(0, Math.min(100, parseFloat(document.getElementById('settingEmpMaxDisc')?.value) || 0)));
+      const empMaxRaw = parseFloat(document.getElementById('settingEmpMaxDisc')?.value);
+      const empMaxDiscount = String(isNaN(empMaxRaw) ? 30 : Math.max(0, Math.min(100, empMaxRaw)));
+      const empFullDiscount = document.getElementById('settingEmpFullDisc')?.checked ? '1' : '';
       const badPhone = [employeePhone, managerPhone].find(p => p && !/^[+\d\s-]{6,20}$/.test(p));
       if (badPhone) {
         showToast('رقم الهاتف غير صحيح: ' + badPhone, 'error');
         return;
       }
       const warrantyPolicy = document.getElementById('settingPolicy').value.trim();
-      const where = await this.saveSettings({ phone, instagram, nameEn, address, warrantyPolicy, employeePhone, managerPhone, invoiceStart, empMaxDiscount, managerName });
+      const where = await this.saveSettings({ phone, instagram, nameEn, address, warrantyPolicy, employeePhone, managerPhone, invoiceStart, empMaxDiscount, managerName, empFullDiscount });
       SHOP.address = address;
       SHOP.employeePhone = employeePhone;
       SHOP.managerPhone = managerPhone;
@@ -6862,7 +7028,7 @@ class TireShopApp {
                 <input type="text" inputmode="decimal" class="cart-price-input" data-cart-price="${esc(l.key)}" value="${+(+l.unitPrice).toFixed(3)}" title="اكتب سعراً جديداً (مثال 35) أو زيادة (مثال +5) ثم Enter">
                 <span class="text-xs">× ${l.quantity}</span>
                 <span class="price-quick">${[1, 5].map(n => `<button type="button" data-cart-price-add="${esc(l.key)}" data-add="${n}" title="زيادة ${n} على السعر">+${n}</button>`).join('')}</span>
-                ${l.basePrice != null && l.unitPrice > l.basePrice ? `<span class="text-xs price-up">▲ ${fmtMoney(l.unitPrice - l.basePrice)}</span>` : ''}
+                ${this.isManager() && l.basePrice != null && l.unitPrice > l.basePrice ? `<span class="text-xs price-up">▲ ${fmtMoney(l.unitPrice - l.basePrice)}</span>` : ''}
                 ${l.basePrice != null && l.unitPrice < l.basePrice ? `<span class="text-xs price-down">▼ ${fmtMoney(l.basePrice - l.unitPrice)}</span>` : ''}
                 ${l.basePrice != null && l.unitPrice !== l.basePrice ? `<button type="button" class="price-reset" data-cart-price-reset="${esc(l.key)}" title="إرجاع السعر الأصلي (${fmtMoney(l.basePrice)})">↺</button>` : ''}
               </div>`
@@ -7007,15 +7173,16 @@ class TireShopApp {
 ${this.renderPromoBox()}
 ${this.canDiscount() && !w.promo ? `
               <div class="form-group">
-                <label>الخصم — اختياري${this.isManager() ? '' : ` <span class="text-xs">(الحد الأقصى ${+this.discountCap().toFixed(2)}%)</span>`}</label>
+                <label>الخصم — اختياري${this.isManager() ? '' : w.mgrApproved ? ' <span class="badge badge-success">✅ بموافقة المدير — بدون حد</span>' : ` <span class="text-xs">(الحد الأقصى ${+this.discountCap().toFixed(2)}%)</span>`}</label>
                 <div class="disc-row">
                   <div class="disc-toggle">
                     <button type="button" class="disc-type ${w.discountType !== 'percent' ? 'active' : ''}" data-disc-type="amount">ر.ع</button>
                     <button type="button" class="disc-type ${w.discountType === 'percent' ? 'active' : ''}" data-disc-type="percent">%</button>
                   </div>
-                  <input type="number" id="discountInput" min="0" ${w.discountType === 'percent' ? 'max="100" step="1"' : 'step="0.1"'} value="${parseFloat(w.discount) || ''}" placeholder="${w.discountType === 'percent' ? 'مثال: 10' : 'مثال: 5'}">
+                  <input type="number" id="discountInput" min="0" ${w.discountType === 'percent' ? 'max="100" step="1"' : 'step="0.1"'} value="${parseFloat(w.discount) || ''}" placeholder="${this.discountCap() > 0 ? (w.discountType === 'percent' ? 'مثال: 10' : 'مثال: 5') : 'يحتاج موافقة المدير'}" ${this.discountCap() > 0 ? '' : 'disabled'}>
                 </div>
                 <div class="text-xs" id="discountHint" style="margin-top: 6px; color: var(--text-muted);"></div>
+                ${!this.isManager() && !w.mgrApproved && SHOP.approvalPin ? `<button type="button" class="btn btn-ghost btn-sm" id="askMgrApproval" style="margin-top: 8px;">🔐 خصم أكبر بموافقة المدير</button>` : ''}
               </div>` : ''}
             </div>
           </div>
@@ -9155,7 +9322,7 @@ ${this.canDiscount() && !w.promo ? `
             : w.discountType === 'percent'
               ? `= ${fmtMoney(discount)} ر.ع`
               : `= ${subtotal ? +(discount / subtotal * 100).toFixed(2) : 0}% من المجموع`)
-            + (capped ? ` <b style="color: var(--brake-red);">— تجاوزت الحد المسموح (${+this.discountCap().toFixed(2)}% = ${fmtMoney(subtotal * this.discountCap() / 100)} ر.ع)، طُبِّق الحد الأقصى فقط</b>` : '');
+            + (capped ? ` <b style="color: var(--brake-red);">— تجاوزت الحد المسموح (${+this.discountCap().toFixed(2)}% = ${fmtMoney(subtotal * this.discountCap() / 100)} ر.ع)، طُبِّق الحد الأقصى فقط${SHOP.approvalPin ? '. لخصم أكبر اضغط "موافقة المدير"' : ''}</b>` : '');
         }
         const raw = parseFloat(w.discount) || 0;
         if (w.discountType === 'percent' && raw > 100) showToast('أقصى نسبة خصم 100%', 'warning');
@@ -9181,6 +9348,7 @@ ${this.canDiscount() && !w.promo ? `
       document.getElementById('applyPromoBtn')?.addEventListener('click', applyPromo);
       document.getElementById('promoCodeInput')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); applyPromo(); } });
       document.getElementById('removePromoBtn')?.addEventListener('click', () => { w.promo = null; this.switchView(this.wizView()); });
+      document.getElementById('askMgrApproval')?.addEventListener('click', () => this.requestManagerApproval());
       document.getElementById('prevStep2Btn')?.addEventListener('click', () => this.prevWizardStep());
       document.getElementById('nextStep2Btn')?.addEventListener('click', () => this.nextWizardStep());
 
@@ -10509,6 +10677,19 @@ ${this.canDiscount() && !w.promo ? `
     return 0;
   }
 
+  // الزيادة/التخفيض على أسعار القائمة في فاتورة (للمدير فقط — لا تظهر في فاتورة العميل)
+  saleMarkup(sale) {
+    let items = sale.items;
+    if (typeof items === 'string') { try { items = JSON.parse(items); } catch (e) { items = null; } }
+    let up = 0, down = 0;
+    (Array.isArray(items) ? items : []).forEach(i => {
+      if (i.basePrice == null || i.basePrice === '') return;
+      const d = ((parseFloat(i.unitPrice) || 0) - (parseFloat(i.basePrice) || 0)) * (parseFloat(i.quantity) || 1);
+      if (d > 0.0005) up += d; else if (d < -0.0005) down += -d;
+    });
+    return { up: Math.round(up * 1000) / 1000, down: Math.round(down * 1000) / 1000 };
+  }
+
   // ربح فاتورة: الإجمالي بعد الخصم − تكلفة الأصناف، مع تفصيل لكل صنف
   saleProfit(s) {
     let items = s.items;
@@ -10559,6 +10740,7 @@ ${this.canDiscount() && !w.promo ? `
         </table>
       </div>
       <div class="summary-box" style="margin-top: 12px;">
+        ${(() => { const mk = this.saleMarkup(sale); return (mk.up ? `<div class="summary-row"><span>▲ زيادة على أسعار القائمة:</span><span class="num markup-up">+ ${fmtMoney(mk.up)}</span></div>` : '') + (mk.down ? `<div class="summary-row"><span>▼ تخفيض عن أسعار القائمة:</span><span class="num markup-down">− ${fmtMoney(mk.down)}</span></div>` : ''); })()}
         <div class="summary-row"><span>المجموع قبل الخصم:</span><span class="num">${fmtMoney(p.subtotal)}</span></div>
         ${p.discount > 0 ? `<div class="summary-row"><span>الخصم:</span><span class="num">− ${fmtMoney(p.discount)}</span></div>` : ''}
         <div class="summary-row"><span>إجمالي الفاتورة:</span><span class="num">${fmtMoney(p.total)}</span></div>
