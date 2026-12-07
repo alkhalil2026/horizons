@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- VERSION: 2.32.0 (employee discount permissions: 30% default, full, per-employee; markup visible to manager) - 2026-09-26 | CACHE BUSTER: v2-fixed-customers-bug -->
+<!-- VERSION: 2.32.1 (supplier field in supplier payments form) - 2026-09-26 | CACHE BUSTER: v2-fixed-customers-bug -->
 <html lang="ar" dir="rtl" id="htmlRoot">
 <head>
 <meta charset="UTF-8">
@@ -9153,6 +9153,25 @@ ${this.canDiscount() && !w.promo ? `
   }
 
   bindSupplierPaymentsEvents() {
+    // المورد ← يعرض فواتيره فقط، واختيار فاتورة يحدد المورد تلقائياً
+    const supSel = document.getElementById('paymentSupplier'), invSel = document.getElementById('paymentInvoice');
+    if (supSel && invSel) {
+      const filterInv = () => {
+        const sid = supSel.value;
+        [...invSel.options].forEach(o => { if (o.value) o.hidden = !!sid && o.dataset.sup !== sid; });
+        const cur = invSel.selectedOptions[0];
+        if (cur && cur.value && cur.hidden) invSel.value = '';
+        if (sid && !invSel.value) {
+          const vis = [...invSel.options].filter(o => o.value && !o.hidden);
+          if (vis.length === 1) invSel.value = vis[0].value;
+        }
+      };
+      supSel.addEventListener('change', filterInv);
+      invSel.addEventListener('change', () => {
+        const o = invSel.selectedOptions[0];
+        if (o && o.value && o.dataset.sup) supSel.value = o.dataset.sup;
+      });
+    }
     document.getElementById('paySupplierFilter')?.addEventListener('change', (e) => {
       this.paySupplierFilter = e.target.value;
       this.switchView('supplierPayments');
@@ -11488,6 +11507,17 @@ ${this.canDiscount() && !w.promo ? `
         <div class="card">
           <div class="card-head"><h3>${t('addPayment')}</h3></div>
           <div class="form-group">
+            <label>المورد *</label>
+            <select id="paymentSupplier">
+              <option value="">اختر المورد</option>
+              ${[...this.suppliers].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar')).map(sp => {
+                const open = this.supplierInvoices.filter(i => i.supplierId === sp.id && (parseFloat(i.remainingAmount) || 0) > 0);
+                const rem = open.reduce((a, i) => a + (parseFloat(i.remainingAmount) || 0), 0);
+                return `<option value="${sp.id}">${esc(sp.name)}${open.length ? ` — ${open.length} فاتورة (متبقي ${fmtMoney(rem)})` : ' — لا توجد فواتير مستحقة'}</option>`;
+              }).join('')}
+            </select>
+          </div>
+          <div class="form-group">
             <label>الفاتورة *</label>
             <select id="paymentInvoice">
               <option value="">اختر فاتورة</option>
@@ -11495,7 +11525,7 @@ ${this.canDiscount() && !w.promo ? `
                 .filter(inv => inv.remainingAmount > 0)
                 .map(inv => {
                   const supplier = this.suppliers.find(s => s.id === inv.supplierId);
-                  return `<option value="${inv.id}">${esc(supplier?.name)} - ${esc(inv.invoiceNumber)} (متبقي: ${fmtMoney(inv.remainingAmount)})</option>`;
+                  return `<option value="${inv.id}" data-sup="${esc(inv.supplierId || '')}">${esc(supplier?.name)} - ${esc(inv.invoiceNumber)} (متبقي: ${fmtMoney(inv.remainingAmount)})</option>`;
                 }).join('')}
             </select>
           </div>
@@ -11681,8 +11711,15 @@ ${this.canDiscount() && !w.promo ? `
     const supName = inv => this.suppliers.find(s => s.id === inv.supplierId)?.name || '-';
     const invOptions = [...this.supplierInvoices]
       .sort((a, b) => String(supName(a)).localeCompare(String(supName(b)), 'ar') || String(b.invoiceDate || '').localeCompare(String(a.invoiceDate || '')))
-      .map(i => `<option value="${i.id}" ${i.id === pay.supplierInvoiceId ? 'selected' : ''}>${esc(supName(i))} — ${esc(i.invoiceNumber || '-')} (المتبقي ${fmtMoney(r3(i.remainingAmount))})</option>`).join('');
+      .map(i => `<option value="${i.id}" data-sup="${esc(i.supplierId || '')}" ${i.id === pay.supplierInvoiceId ? 'selected' : ''}>${esc(supName(i))} — ${esc(i.invoiceNumber || '-')} (المتبقي ${fmtMoney(r3(i.remainingAmount))})</option>`).join('');
     const body = `
+      <div class="form-group">
+        <label>المورد</label>
+        <select id="mPaySup">
+          <option value="">كل الموردين</option>
+          ${[...this.suppliers].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar')).map(sp => `<option value="${sp.id}" ${oldInv && oldInv.supplierId === sp.id ? 'selected' : ''}>${esc(sp.name)}</option>`).join('')}
+        </select>
+      </div>
       <div class="form-group">
         <label>الفاتورة *</label>
         <select id="mPayInv">${oldInv ? '' : '<option value="" selected>— فاتورة محذوفة —</option>'}${invOptions}</select>
@@ -11755,6 +11792,13 @@ ${this.canDiscount() && !w.promo ? `
       return true;
     });
     this.bindPayMethodPickers();
+    {
+      const ms = document.getElementById('mPaySup'), mi = document.getElementById('mPayInv');
+      const f = () => { [...mi.options].forEach(o => { if (o.value) o.hidden = !!ms.value && o.dataset.sup !== ms.value; }); };
+      ms?.addEventListener('change', () => { f(); const c = mi.selectedOptions[0]; if (c && c.hidden) { const v = [...mi.options].find(o => o.value && !o.hidden); mi.value = v ? v.value : ''; mi.dispatchEvent(new Event('change')); } });
+      mi?.addEventListener('change', () => { const o = mi.selectedOptions[0]; if (o && o.dataset.sup) ms.value = o.dataset.sup; });
+      if (ms && mi) f();
+    }
     const hint = () => {
       const inv = this.supplierInvoices.find(i => i.id === document.getElementById('mPayInv').value);
       const el = document.getElementById('mPayHint');
